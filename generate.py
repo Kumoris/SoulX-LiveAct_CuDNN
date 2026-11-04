@@ -359,7 +359,7 @@ def generate(args):
                 raise ValueError("Replay input must already be PCM16; silent quantization is not allowed")
             streaming_pcm = ReplayPreparedPCM(
                 integer_pcm.numpy().astype('<i2').tobytes(), fps=fps,
-                sox=Path(__file__).resolve().parent / '.liveact-env/bin/sox')
+                sox=None)
             bounded_audio = StreamingAudioConditioner(
                 streaming_pcm, lambda pcm: get_embedding(
                     pcm, wav2vec_feature_extractor, audio_encoder, device=device),

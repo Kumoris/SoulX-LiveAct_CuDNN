@@ -1,77 +1,166 @@
-"""Portable launch boundaries and actual cancellation-state regression."""
-import hashlib
+"""Portable orchestration and real local-runtime checks, without GPUs or weights."""
 import json
+import os
 from pathlib import Path
+import shutil
+import subprocess
 import tempfile
 import unittest
 from unittest.mock import patch
 import wave
 
-from tools.models import entries,verify
-from tools.run import command,environment,prepare_case
-from tools.resident_client import wait_turn
+from tools import benchmark, models, run
+from scripts.local_ffmpeg_runtime import stage, sha
 
 
 class PortableTests(unittest.TestCase):
-    def test_existing_pcm_preserved_at_an_unrelated_project_path(self):
-        with tempfile.TemporaryDirectory() as temporary:
-            root=Path(temporary);(root/'reference.jpg').write_bytes(b'image')
-            audio=root/'audio.wav'
-            with wave.open(str(audio),'wb') as wav:
-                wav.setnchannels(1);wav.setsampwidth(2);wav.setframerate(16000);wav.writeframes(bytes(320000))
-            original=audio.read_bytes()
-            (root/'input.json').write_text(json.dumps([dict(reference_image='reference.jpg',audio='audio.wav',main_prompt='A person speaking.')]))
-            path=prepare_case('input.json',root/'output',root)
-            case=json.loads(path.read_text())[0]
-            self.assertEqual(case['audio'],str(audio));self.assertEqual(audio.read_bytes(),original)
-            self.assertTrue(Path(case['reference_image']).is_absolute())
+    def test_balanced_order_and_one_factor_comparison(self):
+        rows = benchmark.schedule('M1', 4)
+        self.assertEqual([r['variant'] for r in rows],
+            ['B0','B5','B5','B0','B5','B0','B0','B5'])
+        for i in range(1,6):
+            rows = benchmark.schedule(f'M2-O{i}', 2)
+            self.assertEqual(set(r['variant'] for r in rows), {f'B5-minus-O{i}', 'B5'})
+        with self.assertRaises(ValueError):
+            benchmark.schedule('M1', 0)
 
-    def test_short_audio_is_rejected_without_padding(self):
+    def test_environment_drops_inherited_experiments_and_pins_common_math(self):
+        with patch.dict(os.environ, {'LIVEACT_GAP_DRAIN':'off', 'LIVEACT_H6_FIRST_STEP':'off'}):
+            env = run.environment()
+        self.assertNotIn('LIVEACT_GAP_DRAIN', env)
+        self.assertNotIn('LIVEACT_H6_FIRST_STEP', env)
+        self.assertEqual(env['USE_CHANNELS_LAST_3D'], '1')
+        self.assertEqual(env['OMP_NUM_THREADS'], '8')
+
+    def test_standard_audio_not_rewritten_and_duration_not_padded(self):
         with tempfile.TemporaryDirectory() as temporary:
-            root=Path(temporary);(root/'reference.jpg').write_bytes(b'image')
+            root = Path(temporary)
+            image = root/'reference.ppm'
+            image.write_bytes(b'P6\n1 1\n255\n\0\0\0')
+            audio = root/'audio.wav'
+            with wave.open(str(audio), 'wb') as wav:
+                wav.setparams((1,2,16000,0,'NONE','not compressed'))
+                wav.writeframes(bytes(320000))
+            case = root/'case.json'
+            case.write_text(json.dumps([dict(reference_image=str(image), audio=str(audio),
+                                            main_prompt='A person speaking', edits=[])]))
+            prepared = run.prepare_case(case, root/'prepared')
+            self.assertEqual(json.loads(prepared.read_text())[0]['audio'], str(audio))
+            with wave.open(str(audio), 'wb') as wav:
+                wav.setparams((1,2,16000,0,'NONE','not compressed'))
+                wav.writeframes(bytes(32000))
+            with self.assertRaisesRegex(ValueError, '10–15'):
+                run.prepare_case(case, root/'too-short')
+
+    def test_model_receipt_checks_manifest_and_file_identity(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root/'deployment').mkdir()
+            (root/'runs/models').mkdir(parents=True)
+            (root/'weight').write_bytes(b'weights')
+            (root/'deployment/model-manifest.json').write_text(json.dumps({'files':[{'path':'weight'}]}))
+            record = dict(manifest_sha256=models.digest(root/'deployment/model-manifest.json'),
+                          identities={'weight':models.stat_identity(root/'weight')})
+            (root/'runs/models/verified.json').write_text(json.dumps(record))
+            with patch.object(models, 'ROOT', root):
+                self.assertEqual(models.verified_receipt(), record)
+                (root/'weight').write_bytes(b'new weights')
+                with self.assertRaisesRegex(ValueError, 'Model file changed'):
+                    models.verified_receipt()
+
+    def test_real_ffmpeg_relocation_preserves_dependencies_and_encoded_bytes(self):
+        source = shutil.which('ffmpeg')
+        self.assertIsNotNone(source)
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            target = root/'runtime'
+            target.mkdir()
+            record = stage(source, target)
+            self.assertTrue(record['files'])
+            hashes = []
+            for i, binary in enumerate((record['source'], record['binary'])):
+                path = root/f'{i}.mp4'
+                env = dict(os.environ, LD_LIBRARY_PATH=record['library_path']) if i else None
+                subprocess.run([binary, '-v','error','-f','lavfi','-i','color=c=blue:s=32x32:r=20',
+                    '-frames:v','3','-c:v','libx264','-threads','2','-preset','veryfast',
+                    '-crf','23','-pix_fmt','yuv420p','-bf','0',str(path)],env=env,check=True)
+                hashes.append(sha(path))
+            self.assertEqual(hashes[0], hashes[1])
+
+    def test_failed_run_summary_does_not_report_complete_pairs(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            result = dict(status='failed', comparison='M1', pairs=2, rows=[])
+            summary = benchmark.summarize(result, Path(temporary))
+            self.assertEqual(summary['complete_pairs'], 0)
+            self.assertFalse(summary['sustained_realtime_accepted'])
+            self.assertEqual(summary['strict']['B5']['evidence_status'], 'insufficient')
+
+
+    def test_benchmark_lifecycle_warms_switches_and_preserves_failure(self):
+        from scripts.baseline_comparison_analysis import SCALARS
+        instances = []
+        class FakeWorker:
+            def __init__(self, root, output, *args, **kwargs):
+                self.output = Path(output)
+                self.output.mkdir()
+                self.current_variant = None
+                self.calls = []
+                self.closed = False
+                instances.append(self)
+            def complete(self, audio, variant, phase, **identity):
+                self.calls.append((variant, phase))
+                if fail[0] and phase == 'measure':
+                    raise RuntimeError('injected worker failure')
+                self.current_variant = variant
+                task = self.output/f'task-{len(self.calls)}'
+                task.mkdir()
+                if identity.get('state_audit'):
+                    for rank in (0,1):
+                        (task/f'effective-config-rank-{rank}.json').write_text(json.dumps(
+                            dict(kv_sha256={str(i):'same' for i in range(240)}, rng_sha256=['same','same'])))
+                row = dict(identity, name=task.name, task=str(task), variant=variant, phase=phase,
+                    status='completed', effective_config_verified=True,
+                    full_sha256='same', chunk_sha256=['same'], strict_cpu_intervals=[1.6],
+                    strict_encoded_intervals=[1.6], gpu_peak_allocated_bytes=[40*2**30]*2)
+                row.update({key:1.0 for key in SCALARS})
+                return row
+            def close(self):
+                self.closed = True
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root/'source-snapshot.json').write_text(json.dumps({'runtime_sha256':{}}))
+            (root/'reference.ppm').write_bytes(b'P6\n1 1\n255\n\0\0\0')
             with wave.open(str(root/'audio.wav'),'wb') as wav:
-                wav.setnchannels(1);wav.setsampwidth(2);wav.setframerate(16000);wav.writeframes(bytes(32000))
-            (root/'input.json').write_text(json.dumps([dict(reference_image='reference.jpg',audio='audio.wav')]))
-            with self.assertRaisesRegex(ValueError,'10–15'):prepare_case('input.json',root/'output',root)
-
-    def test_launch_keeps_hopper_settings_without_history_paths(self):
-        root=Path('/tmp/another-developer/project')
-        args=command('resident',root/'input.json',root)
-        for pair in (('--nproc_per_node=2',),('--fps','20'),('--size','416*720'),('--audio_lookahead','0.5'),('--audio_history','4')):
-            self.assertIn(pair[0],args)
-            if len(pair)>1:self.assertEqual(args[args.index(pair[0])+1],pair[1])
-        env=environment('resident',root/'run',root/'input.json',root)
-        self.assertEqual(env['LIVEACT_H6_ROOT'],str(root/'run'))
-        self.assertNotIn('zlu561',' '.join(args))
-        self.assertEqual(env['HF_HUB_OFFLINE'],'1')
-
-    def test_cancel_queue_state_is_not_final_render_completion(self):
-        states=[dict(status='cancelled'),dict(status='cancelled',render=dict(status='cancelled',cancel_reason='deadline'))]
-        with patch('tools.resident_client.request',side_effect=states),patch('tools.resident_client.time.sleep'):
-            result=wait_turn(Path('/unused'),'turn')
-        self.assertEqual(result['render']['cancel_reason'],'deadline')
-
-    def test_exact_size_corrupt_model_is_rejected(self):
-        with tempfile.TemporaryDirectory() as temporary:
-            root=Path(temporary);(root/'weight').write_bytes(b'bad')
-            row=dict(path='weight',size=3,sha256=hashlib.sha256(b'yes').hexdigest())
-            with self.assertRaisesRegex(ValueError,'SHA256'):verify(row,root)
-
-    def test_catalog_includes_all_ten_female_voices_once(self):
-        rows=entries('speech');paths=[row['path'] for row in rows]
-        self.assertEqual(len(paths),len(set(paths)))
-        voices=[Path(path).stem for path in paths if '/voices/' in path]
-        self.assertEqual(set(voices),{f'zf_{index:03d}' for index in (*range(1,9),17,18)})
-
-    def test_verified_model_directory_symlink_is_supported(self):
-        with tempfile.TemporaryDirectory() as temporary:
-            root=Path(temporary);project=root/'project';project.mkdir()
-            shared=root/'shared';shared.mkdir();(shared/'weight').write_bytes(b'yes')
-            (project/'models').symlink_to(shared,target_is_directory=True)
-            row=dict(path='models/weight',size=3,sha256=hashlib.sha256(b'yes').hexdigest())
-            self.assertTrue(verify(row,project)['expected_sha256_checked'])
-            with self.assertRaisesRegex(ValueError,'escaped'):
-                verify(dict(row,path='../shared/weight'),project)
+                wav.setparams((1,2,16000,0,'NONE','not compressed'))
+                wav.writeframes(bytes(320000))
+            case = root/'input.json'
+            case.write_text(json.dumps([dict(reference_image=str(root/'reference.ppm'),
+                audio=str(root/'audio.wav'), main_prompt='A person speaking', edits=[])]))
+            for injected in (False, True):
+                fail = [injected]
+                output = root/('failed' if injected else 'success')
+                argv = ['benchmark','--input',str(case),'--output',str(output),'--pairs','2']
+                with patch.object(benchmark,'ROOT',root), patch.object(benchmark,'Worker',FakeWorker), \
+                     patch.object(benchmark,'audit_media',return_value={'status':'passed'}), \
+                     patch('tools.models.verified_receipt',return_value={'identities':{}}), \
+                     patch('scripts.local_ffmpeg_runtime.stage',return_value={'files':[]}), \
+                     patch('subprocess.check_output',return_value='test-runtime'), \
+                     patch('sys.argv',argv), patch.dict(os.environ,dict(os.environ)):
+                    if injected:
+                        with self.assertRaisesRegex(RuntimeError,'injected'):
+                            benchmark.main()
+                    else:
+                        benchmark.main()
+                self.assertTrue(instances[-1].closed)
+                result = json.loads((output/'result.json').read_text())
+                summary = json.loads((output/'summary.json').read_text())
+                self.assertEqual(result['status'], 'failed' if injected else 'completed')
+                self.assertEqual(summary['complete_pairs'], 0 if injected else 2)
+                if not injected:
+                    self.assertEqual([v for v,p in instances[-1].calls if p=='measure'],
+                                     ['B0','B5','B5','B0'])
+                    self.assertEqual(sum(p=='warmup' for v,p in instances[-1].calls),3)
 
 
-if __name__=='__main__':unittest.main()
+if __name__ == '__main__':
+    unittest.main()

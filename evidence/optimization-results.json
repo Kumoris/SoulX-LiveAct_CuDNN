@@ -1,0 +1,157 @@
+{
+  "schema_version": 1,
+  "evidence_kind": "historical_measured_results_not_rerun_for_v2_packaging",
+  "source_documents": [
+    {
+      "path": "docs/Improvement_report.md",
+      "sha256": "b60c1f94f1c47b8dae3285b9374dd07462310d246482f0a8cea7eafc136eb9b5"
+    },
+    {
+      "path": "doc/report_Prompt.md",
+      "sha256": "bf9a302d0dd5ead5a700b503ca34a7a5fd1140783aaeafb7d473d7b561e1f9a5"
+    }
+  ],
+  "common": {
+    "gpus": "2 x H100 80GB",
+    "size": "416*720",
+    "media_fps": 20,
+    "steps": 3,
+    "kv_dtype": "BF16",
+    "audio_lookahead_seconds": 0.5,
+    "audio_history_seconds": 4
+  },
+  "O1": {
+    "job": "756073",
+    "warm_requests_per_variant": 8,
+    "pixel_processing_mean_ms": [
+      113.34,
+      113.02,
+      48.44
+    ],
+    "first_readable_p50_seconds": [
+      2.9598,
+      2.9621,
+      2.9154
+    ],
+    "variants": [
+      "baseline",
+      "filter_threads_only",
+      "packed_bf16_and_filter_threads"
+    ],
+    "full_videos_identical": 29,
+    "chunks_identical": 203,
+    "counts_include_warmup_and_recovery": true
+  },
+  "O2": {
+    "job": "756120",
+    "warm_requests_per_variant": 8,
+    "variants": [
+      "baseline",
+      "encoder_optimized",
+      "encoder_optimized_and_replay"
+    ],
+    "first_readable_p50_seconds": [
+      2.9225,
+      2.8674,
+      2.6912
+    ],
+    "incremental_replay_improvement_ms": 176.2,
+    "resident_memory_increment_GiB_per_rank_approx": 6.26,
+    "scope": "Verified warm matching requests only; output, KV and RNG preserved"
+  },
+  "O3": {
+    "job": "759630",
+    "packet_ms": [
+      200,
+      100
+    ],
+    "first_full_32_frame_cpu_mean_seconds": [
+      6.2848,
+      6.1945
+    ],
+    "paired_mean_improvement_ms": 90.29,
+    "paired_mean_bootstrap95_ms": [
+      82.02,
+      99.19
+    ],
+    "improved_pairs": 8,
+    "total_pairs": 8,
+    "first_21_frame_or_steady_fps_gain_established": false
+  },
+  "O4": {
+    "job": "760404",
+    "boundary": "After second DiT host call, before third; original GPU completion waits retained",
+    "audio_labels": [
+      "c2",
+      "speech2"
+    ],
+    "first_to_second_paired_mean_improvement_ms": [
+      366.78,
+      337.5
+    ],
+    "paired_mean_bootstrap95_ms": [
+      [
+        317.26,
+        420.01
+      ],
+      [
+        265.34,
+        396.19
+      ]
+    ],
+    "improved_pairs": [
+      8,
+      8
+    ],
+    "total_pairs": [
+      8,
+      8
+    ],
+    "candidate_extra_start_buffer_p50_seconds": [
+      2.4021,
+      2.4099
+    ],
+    "first_or_end_to_end_gain_established": false
+  },
+  "O5": {
+    "job": "760648",
+    "audio_labels": [
+      "c2",
+      "speech2"
+    ],
+    "communicate_request_median_paired_mean_improvement_ms": [
+      86.18,
+      85.05
+    ],
+    "communicate_bootstrap95_ms": [
+      [
+        73.07,
+        96.75
+      ],
+      [
+        80.93,
+        89.34
+      ]
+    ],
+    "first_readable_paired_mean_improvement_ms": [
+      136.88,
+      102.99
+    ],
+    "first_readable_bootstrap95_ms": [
+      [
+        71.43,
+        202.95
+      ],
+      [
+        59.9,
+        151.41
+      ]
+    ],
+    "communicate_improved_pairs": 24,
+    "communicate_total_pairs": 24,
+    "scope": "Segment encoding only; same binary/library bytes and codec arguments; no demonstrated full-export gain"
+  },
+  "no_additive_speedup_claim": true,
+  "sustained_realtime_accepted": false,
+  "v2_packaging_gpu_rerun": false
+}

@@ -135,7 +135,7 @@ class Runtime:
         from src.audio_analysis.open_pcm import OpenPreparedPCM,TurnCancelled
         runtime=self
         rank_source=(OpenPreparedPCM(self.coordinator.current.queue,fps=fps,
-            sox=Path(self.generator.__file__).resolve().parent/'.liveact-env/bin/sox') if self.rank==0 else None)
+            sox=None) if self.rank==0 else None)
         class DistributedSource:
             source_eof=False
             source_samples=0

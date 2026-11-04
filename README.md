@@ -1,221 +1,141 @@
-# SoulX-LiveAct CuDNN：精简部署与开发交接版
+# SoulX-LiveAct CuDNN · v2
 
-这是当前项目的源码快照，便于另一位开发者独立部署、运行和继续接线。原始项目：[Soul-AILab/SoulX-LiveAct](https://github.com/Soul-AILab/SoulX-LiveAct)。
+面向接手开发者的精简部署与性能复现版本。重点是 **五项不改权重、不改三步采样的工程优化**：像素布局、首步精确复用、100 ms 音频交接、第二次 DiT 后收取输出，以及 FFmpeg 本地运行库。
 
-保留：双 H100/H200 推理、FP8 GEMM、原生 cuDNN BF16 注意力、规范化融合、两槽 VAE 解码重叠、开放 PCM 常驻人物生成，以及全本地 ASR → LLM → 中文 TTS 和鉴权语音网页。默认女声 **zf_003**，另有 9 个可选中文女声。
+提供同一常驻双卡 worker 内的 **B0 → B5 总体对照**与 **五项逐一关闭的消融对照**。保留模型、音频、KV/RNG、collective 顺序、两槽输出上限与张量生命周期约束。默认配置不包含第一次 DiT 后收取、after-audio、剪枝或其他后续实验候选。
 
-**完整数字人对话尚未接通。** 语音问答与人物生成目前是两个独立入口；后续需要将回答 PCM 接入人物生成，再实现浏览器同步流式音视频、打断与长时验收。本包不宣称已完成持续 20 FPS。源项目的指定人物样片及 H6 双卡常驻功能已经验证，换环境、图片或音频后仍需重新验证。
+## 五项改进与已验证收益
 
-## 1. 包内结构
+以下是原项目各次实验的历史结果，**不是本次整理重新测得，也不能相加为总体收益**。完整机制、统计口径与源码位置见 [五项优化](docs/OPTIMIZATIONS.md)，可读数值记录见 [历史结果](evidence/optimization-results.json)。
 
-```text
-tools/                 部署、模型校验、启动与常驻客户端
-deploy/                HPC3 Slurm 提交模板
-dialogue/              本地问答、轮次编排、鉴权与进程监管
-model_liveact/         LiveAct 与已实施的推理优化
-src/audio_analysis/    音频窗口、有限前瞻与开放 PCM
-wan/、kokoro/          上游模型实现，保留原始版权注释
-templates/、static/    登录与语音网页
-deployment/            模型文件/音色清单，不含权重
-requirements/          运行版本与约束
-examples/input.json    可修改的图片、音频与动作配置
-source-snapshot.json   上游提交、LightX2V 提交和源码 SHA
-```
+| 优化 | 历史实测效果 | 适用范围与代价 |
+|---|---|---|
+| **O1 · 优化像素数据排列** | 像素处理均值 **113.34 → 48.44 ms**；首片中位延迟约 **−44 ms**；输出字节一致 | BF16 阶段提前形成编码器需要的连续布局。采用配置同时限制滤镜线程；不能据此声称模型吞吐提升 |
+| **O2 · 复用首块第一次去噪结果** | 相较仅优化像素处理，首片中位延迟进一步 **−176 ms** | 参考图、提示词、初始噪声、权重等完全匹配且暖态命中；恢复输出与 KV；每卡约 **+6.26 GiB** 常驻显存 |
+| **O3 · 缩短音频交接间隔** | PCM → SoX 从 **200 → 100 ms**；首个完整 **32 帧块** CPU 完成平均提前 **90 ms**，**8/8** 对受益 | 保留有状态 SoX 与原窗口/前瞻；首个 21 帧分片和稳态 FPS 尚未证明改善 |
+| **O4 · 调整输出收取时机** | 下一块**第二次 DiT 后**收取上一块；首次片间隔平均 **−367 / −338 ms**，**16/16** 对受益 | 首片与整体耗时未可靠改善；仍需约 **2.4 s** 额外起播缓冲 |
+| **O5 · FFmpeg 及依赖暂存本地** | 编码相关等待平均 **−85–86 ms**；首片平均提前 **103–137 ms** | 相同二进制/依赖字节与编码参数；仅在分片路径验证。源运行库已在本地时可能没有收益 |
 
-不包含模型权重、Python 环境、用户上传素材、生成视频、历史实验、旧作业凭据或 SSH 配置。全部部署说明集中在本 README。
+统一 B0/B5 实验另测得组合暖态首片配对平均提前约 **337/330 ms**，但整体吞吐、完整终态耗时未证明改善。视频标记 20 FPS 不代表实时生成达标。
 
-## 2. 硬件与基础工具
+## 1. 部署条件
 
-- Linux x86_64，Python **3.10**。
-- 人物生成：同一节点的 **2 × H100 80GB 或 2 × H200**，建议 16 CPU、256 GiB 系统内存。预检会拒绝其他 GPU 配置。
-- 语音网页：ASR、LLM、TTS 使用 CPU，建议 12 CPU、32 GiB；不调用付费 API。
-- `git`、`sox`、`ffmpeg`、`ffprobe`；下载人物权重还需要 `aria2c`。
-- 驱动必须能运行 CUDA 12.8 版 PyTorch。实际兼容性以双卡预检为准。
-- 模型约 54 GiB，环境和构建缓存另需空间；建议预留至少 100 GiB。
+- Linux x86_64，CPython **3.10**。
+- 同一机器 **2 × H100 80GB 或 2 × H200**，每卡至少 75 GiB 可见显存；当前入口有硬件校验。
+- 原实验分配 16 CPU、256 GiB 主机内存。建议按此准备；最低内存未单独验证。
+- NVIDIA 驱动须能运行 PyTorch 2.8.0 的 CUDA 12.8 包；NCCL 两卡通信须可用。
+- PATH 中有 `sox`、`ffmpeg`、`ffprobe`、`curl`、`ldd`、`stat`。FFmpeg 需支持 libx264、AAC，且本地暂存使用动态链接版本。
+- 冻结模型文件共约 51.07 GiB，另为环境和输出预留空间。权重、私人素材、运行日志、集群配置及凭据均不随仓库发布。
 
-可用 Conda 准备工具，不需要系统管理员修改 Python：
+不需要 Slurm、原项目目录、SageAttention、独立语音问答模型或公网网关。
+
+## 2. 安装
 
 ```bash
-conda create -n liveact-tools -c conda-forge python=3.10 sox=14.4.2 ffmpeg=7.1.1 aria2 git -y
-conda activate liveact-tools
 git clone https://github.com/Kumoris/SoulX-LiveAct_CuDNN.git
 cd SoulX-LiveAct_CuDNN
-mkdir -p runs/slurm
+git checkout v2
+
+# 已有 Python 3.10 / FFmpeg / SoX 可跳过此行
+conda create -n liveact-v2-bootstrap -c conda-forge python=3.10 ffmpeg sox curl -y
+conda activate liveact-v2-bootstrap
+
+python -m tools.bootstrap
+source .venv/bin/activate
 ```
 
-编译 `llama-cpp-python` 还需要 C/C++ 编译器。HPC3 模板使用 `gcc/12.5`；其他服务器可使用自身编译工具链。
+安装器只建立一个 `.venv`，锁定 Torch/Torchaudio/Torchvision、vLLM、Triton 和 cuDNN，执行 `pip check` 与依赖导入检查。[requirements.txt](requirements.txt) 是安装约束；新机器实际安装版本会随性能结果另存。
 
-## 3. 建立环境
+[必要 LightX2V VAE 源码](vendor/LightX2V)已随包提供，固定提交见 [来源说明](THIRD_PARTY_NOTICES.md)；无需克隆整个 LightX2V 或构建其其他后端。
 
-在独立工作站/服务器执行：
+## 3. 模型与输入
+
+模型来自 Soul-AILab/LiveAct 与 TencentGameMate/chinese-wav2vec2-base，按 [固定文件大小及 SHA256](deployment/model-manifest.json) 核验。
 
 ```bash
-python -m tools.bootstrap --mode all
+# 自动下载并核验；已存在的文件不会覆盖
+python -m tools.models download
+
+# 或将已有原始完整权重放入以下目录，再执行：
+python -m tools.models verify
 ```
-
-只运行语音网页可选 `--mode speech`，只生成人物视频可选 `--mode avatar`。语音模式使用 CPU PyTorch；人物/完整模式使用 CUDA 12.8 PyTorch。
-
-**HPC3 上通过 Slurm 安装/编译，不在登录节点加载模型：**
-
-```bash
-env -u SLURM_CLUSTERS sbatch -p acd_u --export=ALL,LIVEACT_SETUP_MODE=all deploy/setup.sbatch
-squeue -u "$USER"
-```
-
-环境目录：`.liveact-env` 为基础环境，`.hopper-env` 为 FP8 人物推理环境，`.dialogue-env` 为 CPU 问答环境。后两个环境只读继承基础包并安装自己的依赖。LightX2V 按 `source-snapshot.json` 中的固定提交获取，不把整个第三方仓库打进本包。SageAttention 不作为本版本的运行后端。
-
-若**同一服务器已有当前项目的环境和权重**，可以先复用它们，避免重新安装或传输。把下方路径改成实际原项目路径：
-
-```bash
-liveactOriginal=/absolute/path/to/current/SoulX-LiveAct
-ln -s "$liveactOriginal/.liveact-env" .liveact-env
-ln -s "$liveactOriginal/.hopper-env" .hopper-env
-ln -s "$liveactOriginal/.dialogue-env" .dialogue-env
-ln -s "$liveactOriginal/third_party" third_party
-ln -s "$liveactOriginal/models" models
-```
-
-复用环境时不要再对这些环境运行 bootstrap；部署程序会从新目录读取源码。迁移到另一台服务器时应重新安装环境，不能直接复制虚拟环境目录。
-
-## 4. 准备与验证权重
-
-推荐从原部署服务器传输已经验证的 `models/`，例如在目标服务器执行：
-
-```bash
-scp -rp YOUR_USER@YOUR_SOURCE_HOST:/absolute/project/models ./
-.liveact-env/bin/python -m tools.models verify --group all
-```
-
-也可以显式下载清单中的文件，下载支持断点续传并在完成后校验：
-
-```bash
-.liveact-env/bin/python -m tools.models download --group avatar
-.liveact-env/bin/python -m tools.models download --group speech
-```
-
-人物权重来自 ModelScope，按包内文件 SHA 校验；对话权重与十个音色来自固定 Hugging Face revision。远端文件若与清单不符，程序会拒绝使用；不要删除校验来绕过版本差异。推理时关闭在线下载。
-
-必须形成以下目录：
 
 ```text
 models/LiveAct/
 models/chinese-wav2vec2-base/
-models/dialogue/faster-whisper-small/
-models/dialogue/Qwen2.5-3B-Instruct-GGUF/
-models/dialogue/Kokoro-82M-v1.1-zh/voices/
 ```
 
-语音识别为 faster-whisper-small CPU int8；回答模型为 Qwen2.5-3B-Instruct Q4_K_M；TTS 为 Kokoro-82M-v1.1-zh。下载操作不等于模型推理已经通过。
+首次完整校验后保存文件身份，后续启动复用校验结果；文件发生变化时要求重新核验，不在每轮性能测试重复读取整套权重。远端 master 文件若变化，SHA 不匹配会明确失败，不静默接受另一版本。
 
-## 5. 图片、音频与动作输入
+将自己的图片与 **10–15 秒**音频放在 `examples/reference.jpg`、`examples/audio.wav`，编辑 [examples/input.json](examples/input.json) 中的人物描述。JSON 内素材相对路径以仓库根目录为准；也可使用绝对路径。支持动作/情绪 edits，默认无编辑。
 
-提供自己的图片和 **10–15 秒**音频，分别放到 `examples/reference.jpg` 和 `examples/audio.wav`，然后修改 `examples/input.json`。文件路径相对于本仓库根目录，也支持绝对路径。
+音频自动规范为 16 kHz 单声道 PCM16；不补长或裁剪。输入在两侧保持一致，正式请求按真实时钟每 100 ms 送一包，并显式发送 EOS。O3 改的是内部送入 SoX 的粒度。
 
-当前配置沿用已认可 C2 的猫耳插画和手串手势描述。更换人物后应同步修改 `main_prompt`、`persistent_prompt` 和 `edits`，不要让猫耳、手串等描述继续约束真人图片。
+## 4. 预检与对照
 
-启动器会将非标准音频转成 16 kHz、单声道、PCM16，并拒绝超出 10–15 秒的测试输入，不裁剪或补长。标准 WAV 不重新转换。原模型参数保持 416×720、媒体 20 FPS、三步、0.5 秒额外前瞻和 4 秒历史。
-
-## 6. 双卡预检与生成视频
-
-HPC3：
+以下命令均从仓库根目录执行。GPU 预检验证设备、NCCL 与小规模 FP8；不加载整套模型。
 
 ```bash
-env -u SLURM_CLUSTERS sbatch -p acd_u deploy/preflight.sbatch
-# 查看 runs/slurm/preflight-作业号.out 与 runs/hardware.json，确认 COMPLETED/0:0。
-env -u SLURM_CLUSTERS sbatch -p acd_u deploy/video.sbatch
+CUDA_VISIBLE_DEVICES=0,1 python -m tools.run preflight
+python -m unittest discover -s tests -v
+
+# 只检查输入并生成完整运行计划，不调用 GPU
+python -m tools.benchmark --input examples/input.json \
+  --comparison M1 --output runs/plan-v2 --dry-run
+
+# 先跑 1 对检查流程；仅作功能冒烟，不作统计结论
+CUDA_VISIBLE_DEVICES=0,1 python -m tools.benchmark \
+  --input examples/input.json --comparison M1 --pairs 1 --output runs/smoke-v2
+
+# 总体对照：同一 worker，8 对正式请求，切换配置后独立预热
+CUDA_VISIBLE_DEVICES=0,1 python -m tools.benchmark \
+  --input examples/input.json --comparison M1 --output runs/m1-v2
 ```
 
-视频及运行报告写入 `runs/video-作业号/`。独立 GPU 服务器上可直接执行：
+每次使用新的输出目录，避免混入旧结果。程序自动加载模型一次、进行 B0/B5 正确性检查、交错运行请求、记录实际开关与暖态命中、关闭 worker 并在释放 GPU 后检查媒体。预热与状态审计不计入正式性能统计。
+
+**B0 是内部对照，不是官方原版**：双方共用原权重、FP8 GEMM、cuDNN attention、融合算子、VAE overlap、BF16 KV、416×720、20 FPS、三步、seed 42、0.5 s 额外前瞻和 4 s 历史。B0 仅关闭 O1–O5；B5 全开。
+
+`tools.run video` 可执行单次文件生成检查，但不会验证常驻缓存收益，五项验证请使用 `tools.benchmark`。
+
+## 5. 分别验证五项优化
+
+每项默认 4 对，比较 `B5-minus-Oi` 与 `B5`，只关闭表中因素。这是统一条件消融，不是重演每个历史实验的基线；预期数值应以本机结果为准。
 
 ```bash
-.hopper-env/bin/python -m tools.run preflight
-.hopper-env/bin/python -m tools.run video --input examples/input.json
+for factor in O1 O2 O3 O4 O5; do
+  CUDA_VISIBLE_DEVICES=0,1 python -m tools.benchmark \
+    --input examples/input.json --comparison "M2-$factor" \
+    --output "runs/ablation-$factor"
+done
 ```
 
-检查源文件和环境目录：
+| 对照 | 主要查看指标 |
+|---|---|
+| M2-O1 | `pixel_preparation_seconds`、首片；O1 开关包含原已采用的滤镜线程限制 |
+| M2-O2 | `first_readable_seconds`、每 rank `replay.hits`、显存 |
+| M2-O3 | `first_full_cpu_seconds`，不要用首个 21 帧片替代 |
+| M2-O4 | `first_to_second_seconds`、`extra_start_buffer_seconds` |
+| M2-O5 | `ffmpeg_communicate_median_seconds`、`cpu_to_readable_seconds` |
 
-```bash
-.liveact-env/bin/python -m tools.run doctor
-```
+O5 默认暂存在 `/tmp`，可用 `--runtime-dir /local/ssd/tmp` 指定已有本地目录。同一套文件复制、哈希、ELF 依赖解析与版本核验后才开始测量，退出时清理 FFmpeg 临时副本。系统依赖保留系统位置，安装前缀内依赖复制到本地。要评估共享存储等待，源 FFmpeg 的安装前缀应确实位于共享存储；全部装在本地的机器主要验证正确性。
 
-预检验证两张实际 Hopper GPU、NCCL 和小规模 FP8 内核；不代替完整视频质量或持续速率验收。第一次运行会加载权重并编译内核，冷启动明显慢于后续轮次。
+## 6. 查看结果
 
-## 7. 双卡常驻 PCM 人物生成
+每次运行生成：
 
-```bash
-env -u SLURM_CLUSTERS sbatch -p acd_u deploy/resident.sbatch
-```
+- `summary.md` / `summary.json`：本机延迟分布、配对改善及探索性 95% 区间、严格 CPU FPS、编码尾延迟、显存。
+- `requests.csv` / `result.json`：逐请求数据、全部慢样本、区间排除原因与失败状态。
+- `worker-run/worker/tasks/*/`：完整 MP4、分片、实际配置、KV/RNG 校验、逐块时钟。
+- `plan.json`、`pip-freeze.txt`、`ffmpeg-runtime.json`：代码、输入、环境与 FFmpeg 身份。
+- `worker-run/requests.jsonl` / `generation.log`：失败请求和异常信息。
 
-运行目录为 `runs/resident-作业号/`。等待其中 `service.json` 的 `status` 为 `ready`；内核与固定条件会在第一条完整任务时预热。控制服务仅监听计算节点的 `127.0.0.1`。
+媒体一致性检查要求所有完成请求的整片和分片字节与 B0 相同；对唯一参考媒体再做 RGB/PCM 解码、帧数与 PTS/DTS 检查。状态审计另比两张卡全部 KV/RNG。正式测量不插入诊断 CUDA 同步。
 
-在**同一计算节点**的另一个终端发送音频：
+严格稳态指标排除首→次片、尾片、非完整块及任一端涉及 EOS 的区间，并同时核对两 rank。没有足够严格区间时显示证据不足；不会拿空值或 EOS 追赶冒充通过。10–15 秒短测不宣称持续实时或浏览器体验通过。
 
-```bash
-.hopper-env/bin/python -m tools.resident_client status --root runs/resident-作业号
-.hopper-env/bin/python -m tools.resident_client send \
-  --root runs/resident-作业号 --audio /absolute/path/to/mono16k.wav --paced
-.hopper-env/bin/python -m tools.resident_client shutdown --root runs/resident-作业号
-```
+## 7. 交接范围
 
-HPC3 可以在作业运行期间进入已分配节点：
+本次 v2 整理的验证范围见 [VALIDATION.md](VALIDATION.md)。历史 GPU 结果与本次 CPU/打包检查分开记录。原项目完整实验、语音问答和公网部署不在此精简包中；旧交付仍可通过 [v1 提交](https://github.com/Kumoris/SoulX-LiveAct_CuDNN/tree/4ef1bce9aab8f43fc707099243dfb7ac5092d048)查看。
 
-```bash
-srun --jobid=作业号 --overlap --nodes=1 --ntasks=1 --cpus-per-task=1 --pty bash
-cd /absolute/path/to/SoulX-LiveAct_CuDNN
-```
-
-如果站点不允许这样的附加步骤，可在同一个 sbatch 脚本里启动 worker 并运行客户端。不要直接在登录节点请求计算节点的 `127.0.0.1`。
-
-每轮输入切成 100 ms PCM 包，显式发送 EOS；`--paced` 模拟实时到达。完整视频、逐块可读 MP4 与状态写入 `runs/resident-作业号/tasks/轮次ID/`。取消命令为 `cancel --root ... --turn-id ...`。这是私有渲染协议，尚不是公开数字人对话网页，也不是 MSE 连续播放协议。
-
-## 8. 本地语音问答网页
-
-HPC3：
-
-```bash
-env -u SLURM_CLUSTERS sbatch -p acd_u deploy/speech.sbatch
-```
-
-CPU 问答在 HPC3 的 ACD 分区仍按平台要求申请最少 1 GPU，模型实际只使用 CPU。独立服务器无需 GPU：
-
-```bash
-.dialogue-env/bin/python -m tools.speech --host 127.0.0.1 --port 15001
-```
-
-服务在日志中输出运行目录、节点、端口及登录令牌文件的位置。查看该目录下 `service.json`：HTTP 启动不代表模型已 ready，应等待 `status=ready`。从自己的终端读取 `access-token` 登录，不把令牌提交到 Git。
-
-本机访问 `http://127.0.0.1:15001/login`。HPC 计算节点服务需要 SSH 隧道，在自己电脑执行并替换节点、端口和用户名：
-
-```bash
-ssh -N -o ExitOnForwardFailure=yes \
-  -L 127.0.0.1:15001:COMPUTE_NODE:SERVICE_PORT YOUR_USER@YOUR_LOGIN_HOST
-```
-
-然后打开 `http://127.0.0.1:15001/login`，使用这次服务的令牌登录，进入 `/dialogue`。SSH 认证后终端不继续输出是正常的；保持窗口开启。浏览器麦克风需要 localhost 或 HTTPS。
-
-页面提供录音、自动句末、文字、回答、中文语音、打断和服务恢复。默认 `zf_003`，可在页面选择十个女声；后端也支持环境变量 `LIVEACT_TTS_VOICE`。
-
-公网接入可使用现有 Caddy/反向 SSH 网关。服务已有 `LIVEACT_PUBLIC_ORIGIN` 和 `LIVEACT_GATEWAY_KEY_FILE` 支持，公网域名、密钥文件和隧道需由部署方自行配置；本包不包含现有服务器凭据。直接公开内部计算节点端口不作为部署步骤。
-
-## 9. 验证与故障排查
-
-```bash
-.liveact-env/bin/python -m unittest discover -s tests -v
-squeue -u "$USER"
-sacct -j 作业号 --format=JobID,State,ExitCode,Elapsed,NodeList -P
-```
-
-作业结束后从 `squeue` 消失是正常的，使用 `sacct` 和 `runs/slurm/` 查看结果。Connection refused 通常表示远端服务已停止或节点/端口过期，应重新读取本次运行信息。源码修改后 `doctor` 会提示与交接快照不符，保留原清单供对照，不伪造历史通过。
-
-**本次交接复核（2026-10-14）：** 在另一个独立目录、复用已有已验证环境，二期与三期各 25 项 CPU 检查通过；双 H100/NCCL/FP8 预检、独立生成和两轮常驻任务通过。三条完整片的解码 RGB/PCM 与已认可 C2 精确一致，每 rank 单次加载、每轮 240 个 KV 张量重置、正常退出通过。此次没有重建全新环境，也没有重新做语音网页或持续实时验收；这些限制记录在 `source-snapshot.json`。
-
-## 10. 接手开发的下一项
-
-1. 稳定真实时钟输入下的完整输出；最终目标是持续 ≥20 FPS、完整块 p95≤1.6 秒、至少 10 分钟且无持续积压。文件标为 20 FPS 不等于生成达标。
-2. 将 `dialogue/session.py` 的回答 `audio` 事件桥接到常驻人物协议：按轮次/epoch 发送 PCM，回答完成才发送 EOS，取消同时作废旧人物任务。
-3. 将对应回答声音与人物帧按同一 PCM 样本时钟封装 fMP4/MSE，浏览器同步边生成边播放；当前逐块 MP4 不直接当作完成了 MSE。
-4. 实测真实麦克风多轮、打断停止延迟、首个同步音视频、断线恢复和长时稳定，再冻结最终配置。
-
-角色参考与动作文字是软控制；指定样片已认可，不承诺任意输入的手指、姿态或骨架几何都正确。对话单轮输入和回答保留 15 秒限制，长会话通过多轮实现。
-
-本包沿用各上游源码中的版权声明与模型来源，不另行变更上游许可。精确来源和文件 SHA 见 `source-snapshot.json`。
+源项目：[Soul-AILab/SoulX-LiveAct](https://github.com/Soul-AILab/SoulX-LiveAct)。代码来源与便携修改见 [source-snapshot.json](source-snapshot.json) 与 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
