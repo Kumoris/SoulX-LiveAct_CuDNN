@@ -77,7 +77,17 @@ def main():
         def load(cls, path, *args, **kwargs):
             if Path(path).resolve() != Path(receipt['model']).resolve():
                 raise ValueError('Wrong checkpoint')
+            student = receipt.get('short_speech', {}).get('student', False)
+            if student:
+                from tools.models import STUDENT_MODEL
+                path = Path(receipt['root'])/STUDENT_MODEL
+                kwargs['use_safetensors'] = True
             model, info = original_load(path, *args, **kwargs, output_loading_info=True)
+            if student and (len(model.blocks) != 40 or any(
+                tuple(block.ffn[0].weight.shape) != (12288, 5120) or
+                tuple(block.ffn[2].weight.shape) != (5120, 12288) for block in model.blocks
+            )):
+                raise ValueError('Unexpected FFN dimensions in the distilled student')
             allowed = {f'blocks.{i}.self_attn.te_dpa._extra_state' for i in range(40)}
             if info['missing_keys'] or info['mismatched_keys'] or info['error_msgs'] or set(info['unexpected_keys']) != allowed:
                 raise ValueError('Strict checkpoint load failed: ' + str(info))
@@ -240,6 +250,9 @@ def main():
         stack.enter_context(patch.object(p0.encoder, 'encoder_command', command))
         stack.enter_context(patch.object(p0, 'timed', timed))
         stack.enter_context(patch.object(p0.replay_entry, 'main', resident_entry))
+        if 'short_speech' in receipt:
+            from scripts.short_speech import export_hooks
+            stack.enter_context(export_hooks())
         p0.main()
 
 

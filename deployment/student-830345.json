@@ -1,0 +1,191 @@
+{
+  "ffn_dim": 12288,
+  "num_layers": 40,
+  "files": [
+    {
+      "path": "models/LiveAct-ffn12288-distilled-830345/config.json",
+      "sha256": "23f51d8569b6c3542c15b5a64f41ddc75f943bfc286363ee8d69f3ced606c0b0",
+      "size": 511
+    },
+    {
+      "path": "models/LiveAct-ffn12288-distilled-830345/diffusion_pytorch_model-00001-of-00035.safetensors",
+      "sha256": "003942fe07b7c2ac58cce6261878fc75e604152cd7ff5e25312644ca613e66fa",
+      "size": 1061160552
+    },
+    {
+      "path": "models/LiveAct-ffn12288-distilled-830345/diffusion_pytorch_model-00002-of-00035.safetensors",
+      "sha256": "d7e4dc2fd010c480ff68f5389aa840f0178f0beb758f53c7abc5dd2b203e8978",
+      "size": 1054288896
+    },
+    {
+      "path": "models/LiveAct-ffn12288-distilled-830345/diffusion_pytorch_model-00003-of-00035.safetensors",
+      "sha256": "ce5fe1d5b659be078168342f0b5f2b2407bd10adc8524344feffa358da208196",
+      "size": 1054319944
+    },
+    {
+      "path": "models/LiveAct-ffn12288-distilled-830345/diffusion_pytorch_model-00004-of-00035.safetensors",
+      "sha256": "a5d11768fd8221dabd9fc5ceb4ceab37b800f6f466139a1b00fdc766666aec73",
+      "size": 1001863992
+    },
+    {
+      "path": "models/LiveAct-ffn12288-distilled-830345/diffusion_pytorch_model-00005-of-00035.safetensors",
+      "sha256": "faea5033a6538f2cd894c5154b9d184dfdb64148f30633d4a3b6e127fb0e710a",
+      "size": 1022810720
+    },
+    {
+      "path": "models/LiveAct-ffn12288-distilled-830345/diffusion_pytorch_model-00006-of-00035.safetensors",
+      "sha256": "3896b64e3fcfd6d9ab31edf63236e854125f2df298fab4a13d4746a6989a4718",
+      "size": 1022913600
+    },
+    {
+      "path": "models/LiveAct-ffn12288-distilled-830345/diffusion_pytorch_model-00007-of-00035.safetensors",
+      "sha256": "c2208ea617aa26881ce6e5b40d990f670fd592cce5709991369b51d3a5f9bfd2",
+      "size": 1054412320
+    },
+    {
+      "path": "models/LiveAct-ffn12288-distilled-830345/diffusion_pytorch_model-00008-of-00035.safetensors",
+      "sha256": "7ce150fb23fa8e50f321f40fe4e3fca85134c7f9ba6243bc6920db5f7d80226a",
+      "size": 1070038296
+    },
+    {
+      "path": "models/LiveAct-ffn12288-distilled-830345/diffusion_pytorch_model-00009-of-00035.safetensors",
+      "sha256": "3981734185af265598dd73d90834635db2bc5d87912e93ddeafb04df77f52dca",
+      "size": 1054319960
+    },
+    {
+      "path": "models/LiveAct-ffn12288-distilled-830345/diffusion_pytorch_model-00010-of-00035.safetensors",
+      "sha256": "36f9e674c8117027ac9864f908b7fc45ed913a676e2b0d7de308e8e079b4b83d",
+      "size": 1054303240
+    },
+    {
+      "path": "models/LiveAct-ffn12288-distilled-830345/diffusion_pytorch_model-00011-of-00035.safetensors",
+      "sha256": "663722033d8cea4700c9a1a3a057457be148fe3f090f423a39ecd779998cbf3b",
+      "size": 1022810696
+    },
+    {
+      "path": "models/LiveAct-ffn12288-distilled-830345/diffusion_pytorch_model-00012-of-00035.safetensors",
+      "sha256": "9bdf7c9b09988ed52671eb32e279c32d4c21d3563ab4bf467422f9e28b6d796b",
+      "size": 1022913584
+    },
+    {
+      "path": "models/LiveAct-ffn12288-distilled-830345/diffusion_pytorch_model-00013-of-00035.safetensors",
+      "sha256": "95de31cfd18be2a340f9126eb85eb83b000673f5e16d0d5abcae481881af92a9",
+      "size": 1054412320
+    },
+    {
+      "path": "models/LiveAct-ffn12288-distilled-830345/diffusion_pytorch_model-00014-of-00035.safetensors",
+      "sha256": "5e5c130e2dae2f40c0cbf4ecda15fcbb45e1a86ea9ad90d6f069035cee2694b7",
+      "size": 1070038296
+    },
+    {
+      "path": "models/LiveAct-ffn12288-distilled-830345/diffusion_pytorch_model-00015-of-00035.safetensors",
+      "sha256": "0570e766dddecfb4bba22687548e4ef049c75d0f77830a196becac42dd03eff9",
+      "size": 1054319960
+    },
+    {
+      "path": "models/LiveAct-ffn12288-distilled-830345/diffusion_pytorch_model-00016-of-00035.safetensors",
+      "sha256": "bc8143a03189dd9389fc0abaf63168be3f513eadacbe3147a463d2a5a517e91e",
+      "size": 1054303240
+    },
+    {
+      "path": "models/LiveAct-ffn12288-distilled-830345/diffusion_pytorch_model-00017-of-00035.safetensors",
+      "sha256": "93731fcf573916ebb1e6526cc3e48af2ac2f287975b419f229f65177863dbc2e",
+      "size": 1022810720
+    },
+    {
+      "path": "models/LiveAct-ffn12288-distilled-830345/diffusion_pytorch_model-00018-of-00035.safetensors",
+      "sha256": "f811398f149d737faf30444a9d362e143db9da892b1b93a035678dadfce8372d",
+      "size": 1022913600
+    },
+    {
+      "path": "models/LiveAct-ffn12288-distilled-830345/diffusion_pytorch_model-00019-of-00035.safetensors",
+      "sha256": "207a11104a95b915fd8df9cb10c472af644aed6603f76c8f0563d0bc7a3981d1",
+      "size": 1054412320
+    },
+    {
+      "path": "models/LiveAct-ffn12288-distilled-830345/diffusion_pytorch_model-00020-of-00035.safetensors",
+      "sha256": "c5728eb39ea0afd29a802d1f287d75b6f0ca174b24b0405abb7b696a56e8b803",
+      "size": 1070038288
+    },
+    {
+      "path": "models/LiveAct-ffn12288-distilled-830345/diffusion_pytorch_model-00021-of-00035.safetensors",
+      "sha256": "f92b7d8fb4c6297fc7814a7cb02f98155d2f875b5100a9a1caa12119fc3a8931",
+      "size": 1054319920
+    },
+    {
+      "path": "models/LiveAct-ffn12288-distilled-830345/diffusion_pytorch_model-00022-of-00035.safetensors",
+      "sha256": "bf899213b7565615820e087e9f129f20b08b6a52137fbfcb800119666bd53a86",
+      "size": 1054303240
+    },
+    {
+      "path": "models/LiveAct-ffn12288-distilled-830345/diffusion_pytorch_model-00023-of-00035.safetensors",
+      "sha256": "52ef339608643dca34a56d5de476c9fe496efce335d68d5c260b2e7b9764ad9f",
+      "size": 1022810720
+    },
+    {
+      "path": "models/LiveAct-ffn12288-distilled-830345/diffusion_pytorch_model-00024-of-00035.safetensors",
+      "sha256": "8475bc3268008b9c892c14633e1ec12623f7d4264311b0ddaf9230485b8a7ec3",
+      "size": 1022913600
+    },
+    {
+      "path": "models/LiveAct-ffn12288-distilled-830345/diffusion_pytorch_model-00025-of-00035.safetensors",
+      "sha256": "83647b2d9321515216c51ea394a312538b3bbe181a0c62eef9697b34e5542567",
+      "size": 1054412320
+    },
+    {
+      "path": "models/LiveAct-ffn12288-distilled-830345/diffusion_pytorch_model-00026-of-00035.safetensors",
+      "sha256": "843b82afeabe2844c78fdd6134185e62099d316aa81637848e47c8375a760b23",
+      "size": 1070038296
+    },
+    {
+      "path": "models/LiveAct-ffn12288-distilled-830345/diffusion_pytorch_model-00027-of-00035.safetensors",
+      "sha256": "377e313255c4bbbdfc798da5c5b1ac2ade17115cfbac9c0b9f411c27f2e4d08a",
+      "size": 1054319960
+    },
+    {
+      "path": "models/LiveAct-ffn12288-distilled-830345/diffusion_pytorch_model-00028-of-00035.safetensors",
+      "sha256": "6612aa8ac3b0f625770a8c526909f6a5f27ada8d0056c947d7de672ab0006383",
+      "size": 1054303240
+    },
+    {
+      "path": "models/LiveAct-ffn12288-distilled-830345/diffusion_pytorch_model-00029-of-00035.safetensors",
+      "sha256": "d58fc54ab8dc84d0fb33a8fd52168929a6137da682923b28c5e95b11f72ea94b",
+      "size": 1022810720
+    },
+    {
+      "path": "models/LiveAct-ffn12288-distilled-830345/diffusion_pytorch_model-00030-of-00035.safetensors",
+      "sha256": "07cf5ffd7ed5eb3f398a4d6e9c282291b31dd3486c1851ec9186a74b229cd749",
+      "size": 1022913576
+    },
+    {
+      "path": "models/LiveAct-ffn12288-distilled-830345/diffusion_pytorch_model-00031-of-00035.safetensors",
+      "sha256": "a4f4f63d8dad28fb228b9c2cb4a79bf2446fdcaa8b5d79889a852751fd4ce618",
+      "size": 1054412264
+    },
+    {
+      "path": "models/LiveAct-ffn12288-distilled-830345/diffusion_pytorch_model-00032-of-00035.safetensors",
+      "sha256": "557a2e20f8f57f00da81b45f05407219fd20b575f4a3d796851c83c1fb166bd2",
+      "size": 1070038240
+    },
+    {
+      "path": "models/LiveAct-ffn12288-distilled-830345/diffusion_pytorch_model-00033-of-00035.safetensors",
+      "sha256": "2740d2c1dd35f405f831ca8eca6cc0f0b0a46dc7fe5ed5e1cc7b344c65b1c0fb",
+      "size": 1054319904
+    },
+    {
+      "path": "models/LiveAct-ffn12288-distilled-830345/diffusion_pytorch_model-00034-of-00035.safetensors",
+      "sha256": "0ce614c84ff25890bddb31e14466d19e9bb8133b22423b0e5efa3acb06922964",
+      "size": 1054303192
+    },
+    {
+      "path": "models/LiveAct-ffn12288-distilled-830345/diffusion_pytorch_model-00035-of-00035.safetensors",
+      "sha256": "bed4b5f0f0854b9eaa9e03e78d51cc76c33476c25f25f5241f408017bb4ff9e4",
+      "size": 944334680
+    },
+    {
+      "path": "models/LiveAct-ffn12288-distilled-830345/diffusion_pytorch_model.safetensors.index.json",
+      "sha256": "c266279292ee32381e2720917f106e41e69f48d420e24471eabc462ec3b85f3c",
+      "size": 160585
+    }
+  ]
+}

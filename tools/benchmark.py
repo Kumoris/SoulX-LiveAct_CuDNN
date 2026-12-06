@@ -114,6 +114,14 @@ def summarize(result, output):
     return summary
 
 
+def verified_source(root):
+    snapshot = json.loads((root/'source-snapshot.json').read_text())
+    for name, expected in snapshot['runtime_sha256'].items():
+        if sha(root/name) != expected:
+            raise ValueError('Source differs from release snapshot: '+name)
+    return snapshot['runtime_sha256']
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--input', default='examples/input.json')
@@ -130,15 +138,11 @@ def main():
     template = json.loads(prepared.read_text())
     with wave.open(template[0]['audio']) as wav:
         audio = wav.readframes(wav.getnframes())
-    snapshot = json.loads((ROOT/'source-snapshot.json').read_text())
-    for name, expected in snapshot['runtime_sha256'].items():
-        if sha(ROOT/name) != expected:
-            raise ValueError('Source differs from v2 snapshot: '+name)
     common = dict(size='416*720', media_fps=20, steps=3, seed=42, fp8_gemm=True,
         attention='cuDNN', kv='BF16', vae='overlap', audio_lookahead=.5, audio_history=4,
         omp_num_threads=8, input_pcm_sha256=__import__('hashlib').sha256(audio).hexdigest(),
         reference_sha256=sha(template[0]['reference_image']))
-    plan = dict(source_sha256=snapshot['runtime_sha256'], allow_n1=False, common=common)
+    plan = dict(source_sha256=verified_source(ROOT), allow_n1=False, common=common)
     write(output/'plan.json', dict(plan, comparison=args.comparison, pairs=count, schedule=planned,
         dry_run=args.dry_run, preflight_variants=list(dict.fromkeys(['B0', planned[0]['variant'], 'B5'])),
         warmup='One unpaced, unmeasured request after each variant change', measured_input='100ms paced PCM with explicit EOS'))

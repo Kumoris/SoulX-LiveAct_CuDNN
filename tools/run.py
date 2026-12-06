@@ -22,7 +22,7 @@ def environment():
     return env
 
 
-def prepare_case(input_path, output):
+def prepare_case(input_path, output, *, min_seconds=10):
     input_path = Path(input_path).resolve()
     cases = json.loads(input_path.read_text())
     if not isinstance(cases, list) or len(cases) != 1:
@@ -49,8 +49,8 @@ def prepare_case(input_path, output):
         case['audio'] = str(destination.resolve())
     with wave.open(case['audio']) as wav:
         seconds = wav.getnframes()/16000
-    if not 10 <= seconds <= 15:
-        raise ValueError('Use a 10–15 second sample; inputs are never padded or truncated')
+    if not min_seconds <= seconds <= 15:
+        raise ValueError(f'Use a {min_seconds}–15 second sample; inputs are never padded or truncated')
     from control_spec import normalize_case
     from video_timing import required_blocks, target_frame_count
     normalize_case(case, block_count=required_blocks(target_frame_count(seconds, 20)))

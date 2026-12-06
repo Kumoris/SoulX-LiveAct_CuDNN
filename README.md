@@ -1,12 +1,35 @@
-# SoulX-LiveAct CuDNN · v2
+# SoulX-LiveAct CuDNN · v3
 
-面向接手开发者的精简部署与性能复现版本。重点是 **五项不改权重、不改三步采样的工程优化**：像素布局、首步精确复用、100 ms 音频交接、第二次 DiT 后收取输出，以及 FFmpeg 本地运行库。
+v3 将服务器上采用的短语音推理与导出优化接入双卡常驻 worker。分片和整片共用一次转换得到的 RGB 数据。每个带音轨的分片发布后，后台 CPU 编码器接收该块，GPU 可以继续生成下一块。音频输入仍按 100 ms 交接。在 20 FPS、SoX tempo 1.25 的路径上，收到首段输出后，如果当前 PCM 前缀还不足以凑齐窗口，worker 会继续送入音频，省去一次等待。推理保留三步采样与完整 BF16 KV。
 
-提供同一常驻双卡 worker 内的 **B0 → B5 总体对照**与 **五项逐一关闭的消融对照**。保留模型、音频、KV/RNG、collective 顺序、两槽输出上限与张量生命周期约束。默认配置不包含第一次 DiT 后收取、after-audio、剪枝或其他后续实验候选。
+按下文第 1–3 节安装并核验原始权重后，从仓库根目录运行：
 
-## 五项改进与已验证收益
+```bash
+# 先检查图片、音频、源码摘要和运行方案
+python -m tools.short_speech --input examples/input.json --output runs/v3-plan --dry-run
 
-以下是原项目各次实验的历史结果，**不是本次整理重新测得，也不能相加为总体收益**。完整机制、统计口径与源码位置见 [五项优化](docs/OPTIMIZATIONS.md)，可读数值记录见 [历史结果](evidence/optimization-results.json)。
+# 原始权重，每个分片可读后开始编码整片
+CUDA_VISIBLE_DEVICES=0,1 python -m tools.short_speech \
+  --input examples/input.json --output runs/v3-demo
+```
+
+默认输出 `runs/v3-demo/published.mp4`。`result.json` 含每轮帧数、首片与整片时刻、整片和分片 SHA256；逐块发布时间在任务目录的 `chunks.jsonl`，交接和编码时刻在 `full-export.json`。新入口接受 0.5–15 秒音频，最多保留 300 帧 RGB，后台队列容量为两块。`--export serial` 等分片全部完成后再编码整片。`--compare` 在同一 worker 依次预热并运行两种方式，逐字节校验整片和全部分片。
+
+### 使用蒸馏学生 830345
+
+短语音入口默认可用公开的原始权重。有服务器检查点的用户可将 `LiveAct-ffn12288-distilled-830345/` 放入 `models/`（也支持目录软链接）。学生保留 40 层，FFN 宽度由 13824 缩至 12288。仅替换 DiT，VAE、CLIP、T5、分词器和 wav2vec 继续从已校验的原始模型目录读取。学生文件由持有者单独提供，清单列出配置、索引与 35 个权重分片的大小和 SHA256。[学生文件清单](deployment/student-830345.json)
+
+```bash
+python -m tools.models verify --student
+CUDA_VISIBLE_DEVICES=0,1 python -m tools.short_speech --student --compare \
+  --input examples/input.json --output runs/v3-student
+```
+
+服务器历史实验使用双 H100、学生 830345、实时送入 PCM。与同权重的串行整片编码相比，分片发布后并行编码在 Sally（8.635 秒）和 John（12.020 秒）上各有 6/6 对提前交付整片，配对中位数分别节省 **453 ms** 和 **580 ms**。两段素材的首片配对中位数分别提前 5 ms、延后 63 ms。这些时刻均取自服务端。CSV 中 A 表示串行，B 表示 RGB 一就绪便交接，C 表示分片可读后交接；差值单位为毫秒，正值表示后一方案更快。[逐对结果](evidence/short-speech-export-pairs.csv) · [发布验证](VALIDATION.md)
+
+## v2 的五项工程优化
+
+v3 沿用 v2 的 B0/B5 和逐项消融入口，可继续使用原始权重复现像素布局、首步复用、100 ms 音频交接、第二次 DiT 后收取输出，以及 FFmpeg 本地暂存。下表是原项目各次实验的历史结果，各项改善使用各自的对照条件。[机制与源码位置](docs/OPTIMIZATIONS.md) · [历史结果](evidence/optimization-results.json)
 
 | 优化 | 历史实测效果 | 适用范围与代价 |
 |---|---|---|
@@ -25,7 +48,7 @@
 - 原实验分配 16 CPU、256 GiB 主机内存。建议按此准备；最低内存未单独验证。
 - NVIDIA 驱动须能运行 PyTorch 2.8.0 的 CUDA 12.8 包；NCCL 两卡通信须可用。
 - PATH 中有 `sox`、`ffmpeg`、`ffprobe`、`curl`、`ldd`、`stat`。FFmpeg 需支持 libx264、AAC，且本地暂存使用动态链接版本。
-- 冻结模型文件共约 51.07 GiB，另为环境和输出预留空间。权重、私人素材、运行日志、集群配置及凭据均不随仓库发布。
+- 原始模型文件共约 51.07 GiB。使用学生另需约 34.00 GiB，再为环境和输出预留空间。权重、私人素材、运行日志、集群配置及凭据均不随仓库发布。
 
 不需要 Slurm、原项目目录、SageAttention、独立语音问答模型或公网网关。
 
@@ -34,11 +57,11 @@
 ```bash
 git clone https://github.com/Kumoris/SoulX-LiveAct_CuDNN.git
 cd SoulX-LiveAct_CuDNN
-git checkout v2
+git checkout v3
 
 # 已有 Python 3.10 / FFmpeg / SoX 可跳过此行
-conda create -n liveact-v2-bootstrap -c conda-forge python=3.10 ffmpeg sox curl -y
-conda activate liveact-v2-bootstrap
+conda create -n liveact-v3-bootstrap -c conda-forge python=3.10 ffmpeg sox curl -y
+conda activate liveact-v3-bootstrap
 
 python -m tools.bootstrap
 source .venv/bin/activate
@@ -67,9 +90,9 @@ models/chinese-wav2vec2-base/
 
 首次完整校验后保存文件身份，后续启动复用校验结果；文件发生变化时要求重新核验，不在每轮性能测试重复读取整套权重。远端 master 文件若变化，SHA 不匹配会明确失败，不静默接受另一版本。
 
-将自己的图片与 **10–15 秒**音频放在 `examples/reference.jpg`、`examples/audio.wav`，编辑 [examples/input.json](examples/input.json) 中的人物描述。JSON 内素材相对路径以仓库根目录为准；也可使用绝对路径。支持动作/情绪 edits，默认无编辑。
+运行 v2 对照时，将自己的图片与 **10–15 秒**音频放在 `examples/reference.jpg`、`examples/audio.wav`，编辑 [examples/input.json](examples/input.json) 中的人物描述。JSON 内素材相对路径以仓库根目录为准；也可使用绝对路径。支持动作/情绪 edits，默认无编辑。
 
-音频自动规范为 16 kHz 单声道 PCM16；不补长或裁剪。输入在两侧保持一致，正式请求按真实时钟每 100 ms 送一包，并显式发送 EOS。O3 改的是内部送入 SoX 的粒度。
+音频自动规范为 16 kHz 单声道 PCM16，保留实际时长。输入在两侧保持一致，正式请求按真实时钟每 100 ms 送一包，并显式发送 EOS。O3 改的是内部送入 SoX 的粒度。
 
 ## 4. 预检与对照
 
@@ -136,6 +159,6 @@ O5 默认暂存在 `/tmp`，可用 `--runtime-dir /local/ssd/tmp` 指定已有�
 
 ## 7. 交接范围
 
-本次 v2 整理的验证范围见 [VALIDATION.md](VALIDATION.md)。历史 GPU 结果与本次 CPU/打包检查分开记录。原项目完整实验、语音问答和公网部署不在此精简包中；旧交付仍可通过 [v1 提交](https://github.com/Kumoris/SoulX-LiveAct_CuDNN/tree/4ef1bce9aab8f43fc707099243dfb7ac5092d048)查看。
+本次 v3 发布的验证范围见 [VALIDATION.md](VALIDATION.md)。历史 GPU 结果与本次 CPU/打包检查分开记录。原项目完整实验、语音问答和公网部署不在此精简包中；旧交付仍可通过 [v1 提交](https://github.com/Kumoris/SoulX-LiveAct_CuDNN/tree/4ef1bce9aab8f43fc707099243dfb7ac5092d048)查看。
 
 源项目：[Soul-AILab/SoulX-LiveAct](https://github.com/Soul-AILab/SoulX-LiveAct)。代码来源与便携修改见 [source-snapshot.json](source-snapshot.json) 与 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。

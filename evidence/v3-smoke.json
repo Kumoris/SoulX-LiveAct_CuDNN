@@ -1,0 +1,88 @@
+{
+  "job": 1022166,
+  "date": "2026-12-06",
+  "purpose": "single-input functional smoke",
+  "fixture": "John",
+  "audio_seconds": 12.02,
+  "seed": 42,
+  "worker_count": 1,
+  "student": 830345,
+  "modes": {
+    "serial": {
+      "frames": 241,
+      "chunks": 8,
+      "streams": [
+        {
+          "codec_name": "h264",
+          "codec_type": "video",
+          "width": 416,
+          "height": 720,
+          "r_frame_rate": "20/1",
+          "nb_frames": "241"
+        },
+        {
+          "codec_name": "aac",
+          "codec_type": "audio",
+          "sample_rate": "16000",
+          "r_frame_rate": "0/0",
+          "nb_frames": "189"
+        }
+      ],
+      "full_sha256": "bb142c096391ec27f96bf6d97890f1ef4dbbfea761ca702e43170012a601b486",
+      "ordered_chunk_sha256": [
+        "15e2441ef20502743da0a160a570bfecb0710a5afd3f7816941c212db3b76dba",
+        "9d20d4b712d58a18356c619dd6bff5eae362818d6aaddfff6fef4767a3017dc2",
+        "edbe04fbffffb547aa8aac7d991e21f126e22b27c78244897d41242d5ef6f261",
+        "de65ff88729ec5134ce6efdf1b42dcdf3fe22f9a7610f8ec0ca5ea3be3d6ea05",
+        "274387880724bd2f7e4b9d3256d250e42600a27e4b1d410f9f1f6ba35791529a",
+        "0a9917dd59d8e4c157163ac1a219ccee97e86d7f130f58fae188754cd162f45a",
+        "83a2a1c896a346a4273aa7cef20ed93c43f46be687c3c7a8772f8d098fdd4fd1",
+        "8c9ee57be9f5d5ec0c99ba802025fae4821a6bfbb7e5f9770649ec17532e7949"
+      ],
+      "first_segment_seconds": 2.6778529100120068,
+      "full_file_seconds": 15.759342005010694
+    },
+    "published": {
+      "frames": 241,
+      "chunks": 8,
+      "streams": [
+        {
+          "codec_name": "h264",
+          "codec_type": "video",
+          "width": 416,
+          "height": 720,
+          "r_frame_rate": "20/1",
+          "nb_frames": "241"
+        },
+        {
+          "codec_name": "aac",
+          "codec_type": "audio",
+          "sample_rate": "16000",
+          "r_frame_rate": "0/0",
+          "nb_frames": "189"
+        }
+      ],
+      "full_sha256": "bb142c096391ec27f96bf6d97890f1ef4dbbfea761ca702e43170012a601b486",
+      "ordered_chunk_sha256": [
+        "15e2441ef20502743da0a160a570bfecb0710a5afd3f7816941c212db3b76dba",
+        "9d20d4b712d58a18356c619dd6bff5eae362818d6aaddfff6fef4767a3017dc2",
+        "edbe04fbffffb547aa8aac7d991e21f126e22b27c78244897d41242d5ef6f261",
+        "de65ff88729ec5134ce6efdf1b42dcdf3fe22f9a7610f8ec0ca5ea3be3d6ea05",
+        "274387880724bd2f7e4b9d3256d250e42600a27e4b1d410f9f1f6ba35791529a",
+        "0a9917dd59d8e4c157163ac1a219ccee97e86d7f130f58fae188754cd162f45a",
+        "83a2a1c896a346a4273aa7cef20ed93c43f46be687c3c7a8772f8d098fdd4fd1",
+        "8c9ee57be9f5d5ec0c99ba802025fae4821a6bfbb7e5f9770649ec17532e7949"
+      ],
+      "first_segment_seconds": 2.7136006602086127,
+      "full_file_seconds": 15.315369047224522
+    }
+  },
+  "hardware": [
+    "NVIDIA H100 80GB HBM3",
+    "NVIDIA H100 80GB HBM3"
+  ],
+  "historical_reference_job": 1013466,
+  "post_publication_order_verified_blocks": 8,
+  "historical_full_sha256": "bb142c096391ec27f96bf6d97890f1ef4dbbfea761ca702e43170012a601b486",
+  "matches_historical_full_mp4": true
+}

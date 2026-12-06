@@ -155,6 +155,8 @@ class Worker:
                        source_sha256=plan['source_sha256'], model_audit=audit,
                        duration_limit=duration, ffmpeg_runtime=runtime, allow_n1=plan.get('allow_n1', False))
         receipt['common']=plan['common']
+        if 'short_speech' in plan:
+            receipt['short_speech'] = plan['short_speech']
         write(self.output / 'receipt.json', receipt)
         # Drop unrelated inherited experimental switches; select shared compute explicitly.
         env = {k:v for k,v in os.environ.items() if not k.startswith('LIVEACT_')}
